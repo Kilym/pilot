@@ -503,6 +503,7 @@
         }
 
         let lastCmdTs = 0; let unlockTimeout = null; let isPlaying = null; let waitingForSongChange = false;
+        let controlsLocked = false;
         let currentTrackIdentity = null;
         let lastSongName = ""; let isEmptyTitle = true; let currentModeInternal = "karaoke";
 
@@ -749,6 +750,7 @@
 
             const buttonsIds = ['btnPrev', 'btnPlay', 'btnNext', 'btnClose', 'btnPrevK', 'btnPlayK', 'btnNextK'];
             if (action === 'prev' || action === 'next' || action === 'play' || action === 'close') {
+                controlsLocked = true;
                 buttonsIds.forEach(id => { const btn = document.getElementById(id); if (btn) btn.disabled = true; });
             }
 
@@ -770,6 +772,7 @@
         }
 
         function unlockButtons() {
+            controlsLocked = false;
             ['btnPrev', 'btnPlay', 'btnNext', 'btnClose', 'btnPrevK', 'btnPlayK', 'btnNextK'].forEach(id => {
                 let btn = document.getElementById(id);
                 if (btn) {
@@ -785,8 +788,11 @@
         function updatePlayButtons() {
             const btnPlay = document.getElementById('btnPlay'); const btnPlayK = document.getElementById('btnPlayK');
             const label = isEmptyTitle ? '-' : isPlaying === null ? '?' : isPlaying ? '⏸️' : '▶️';
-            if (btnPlay) btnPlay.textContent = label;
-            if (btnPlayK) btnPlayK.textContent = label;
+            [btnPlay, btnPlayK].forEach(btn => {
+                if (!btn) return;
+                btn.textContent = label;
+                btn.disabled = controlsLocked || isEmptyTitle || !currentTrackIdentity || typeof isPlaying !== 'boolean';
+            });
         }
     </script>
 </body>
