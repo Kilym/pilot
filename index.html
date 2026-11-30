@@ -333,32 +333,6 @@
             box-shadow: none;
         }
 
-        /* Mały przycisk Reset UI w rogu (PODNIESIONY) */
-        .reset-btn-floating {
-            position: fixed;
-            bottom: 90px;
-            /* Przeniesiono wyżej, nad kontrolki sterujące */
-            right: 15px;
-            width: 50px;
-            height: 50px;
-            background: rgba(34, 34, 34, 0.9);
-            border: 2px solid #555;
-            color: #ccc;
-            border-radius: 50%;
-            font-size: 20px;
-            z-index: 9999;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6);
-            transition: transform 0.1s, background 0.2s;
-        }
-
-        .reset-btn-floating:active {
-            transform: scale(0.9);
-            background: #444;
-        }
     </style>
 </head>
 
@@ -417,7 +391,7 @@
 
                 <div class="controls-grid grid-4">
                     <button id="btnPrev" class="btn" onclick="sendCmd('prev')">⏮️</button>
-                    <button id="btnPlay" class="btn btn-play" onclick="sendCmd('play')">▶️</button>
+                    <button id="btnPlay" class="btn btn-play" onclick="sendCmd('play')" disabled>▶️</button>
                     <button id="btnNext" class="btn" onclick="sendCmd('next')">⏭️</button>
                     <button id="btnClose" class="btn btn-close-tab" onclick="sendCmd('close')"
                         title="Zamknij Kartę">✖</button>
@@ -437,7 +411,7 @@
 
                 <div class="controls-grid grid-3">
                     <button id="btnPrevK" class="btn" onclick="sendCmd('prev')">⏮️</button>
-                    <button id="btnPlayK" class="btn btn-play" onclick="sendCmd('play')">▶️</button>
+                    <button id="btnPlayK" class="btn btn-play" onclick="sendCmd('play')" disabled>▶️</button>
                     <button id="btnNextK" class="btn" onclick="sendCmd('next')">⏭️</button>
                 </div>
             </div>
@@ -461,9 +435,6 @@
             </div>
         </div>
 
-        <button class="reset-btn-floating" onclick="forceUnlockUI()" title="Wymuś zresetowanie blokady UI">
-            🔄
-        </button>
     </div>
 
     <script>
@@ -531,7 +502,8 @@
             });
         }
 
-        let lastCmdTs = 0; let unlockTimeout = null; let isPlaying = false; let waitingForSongChange = false;
+        let lastCmdTs = 0; let unlockTimeout = null; let isPlaying = null; let waitingForSongChange = false;
+        let currentTrackIdentity = null;
         let lastSongName = ""; let isEmptyTitle = true; let currentModeInternal = "karaoke";
 
         let touchStartX = 0; let touchEndX = 0;
@@ -678,10 +650,18 @@
                 const newTitle = data.currentName || "-";
                 // Definicja "pustej" karty - weryfikujemy w obu trybach
                 isEmptyTitle = (newTitle === "-" || newTitle === "Brak utworu" || newTitle === "Brak aktywnej karty");
+                currentTrackIdentity = Number.isInteger(data.currentTabId) && typeof data.currentTabUrl === 'string' &&
+                    data.currentTabUrl && !isEmptyTitle
+                    ? { tabId: data.currentTabId, url: data.currentTabUrl, title: newTitle, mode: data.mode }
+                    : null;
+                isPlaying = typeof data.currentPlaying === 'boolean' ? data.currentPlaying : null;
+                updatePlayButtons();
 
                 if (waitingForSongChange) {
                     if (newTitle !== lastSongName) { waitingForSongChange = false; unlockButtons(); }
                 } else if (data.lastAckTs && data.lastAckTs === lastCmdTs) {
+                    unlockButtons();
+                } else if (!lastCmdTs) {
                     unlockButtons();
                 }
 
@@ -762,19 +742,9 @@
             const user = auth.currentUser;
             if (!user) { location.reload(); return; }
 
-            if (action === 'play' && isEmptyTitle) return;
-
             if (action === 'play') {
-                isPlaying = !isPlaying;
-                const btnPlay = document.getElementById('btnPlay'); const btnPlayK = document.getElementById('btnPlayK');
-                if (btnPlay && !isEmptyTitle) btnPlay.textContent = isPlaying ? '⏸️' : '▶️';
-                if (btnPlayK && !isEmptyTitle) btnPlayK.textContent = isPlaying ? '⏸️' : '▶️';
-            }
-            else if (action === 'close' || action === 'prev' || action === 'next' || action === 'play_order') {
-                isPlaying = false;
-                const btnPlay = document.getElementById('btnPlay'); const btnPlayK = document.getElementById('btnPlayK');
-                if (btnPlay) btnPlay.textContent = '▶️';
-                if (btnPlayK) btnPlayK.textContent = '▶️';
+                if (!currentTrackIdentity || typeof isPlaying !== 'boolean') return;
+                value = { ...currentTrackIdentity, desiredPlaying: !isPlaying };
             }
 
             const buttonsIds = ['btnPrev', 'btnPlay', 'btnNext', 'btnClose', 'btnPrevK', 'btnPlayK', 'btnNextK'];
@@ -803,27 +773,20 @@
             ['btnPrev', 'btnPlay', 'btnNext', 'btnClose', 'btnPrevK', 'btnPlayK', 'btnNextK'].forEach(id => {
                 let btn = document.getElementById(id);
                 if (btn) {
-                    if ((id === 'btnPlay' || id === 'btnPlayK') && isEmptyTitle) {
-                        btn.disabled = true;
-                        btn.textContent = '-';
-                        btn.classList.remove('pressed');
-                    }
-                    else if (id.includes('Play') || id.includes('Close')) {
-                        btn.disabled = false; btn.classList.remove('pressed');
-                        if (id === 'btnPlay' || id === 'btnPlayK') { btn.textContent = isPlaying ? '⏸️' : '▶️'; }
-                    } else {
-                        btn.disabled = isPlaying; btn.classList.remove('pressed');
-                    }
+                    btn.disabled = id === 'btnPlay' || id === 'btnPlayK'
+                        ? isEmptyTitle || !currentTrackIdentity || typeof isPlaying !== 'boolean'
+                        : false;
+                    btn.classList.remove('pressed');
                 }
             });
+            updatePlayButtons();
         }
 
-        function forceUnlockUI() {
-            waitingForSongChange = false; isPlaying = false;
+        function updatePlayButtons() {
             const btnPlay = document.getElementById('btnPlay'); const btnPlayK = document.getElementById('btnPlayK');
-            if (btnPlay) btnPlay.textContent = isEmptyTitle ? '-' : '▶️';
-            if (btnPlayK) btnPlayK.textContent = isEmptyTitle ? '-' : '▶️';
-            unlockButtons(); if (navigator.vibrate) navigator.vibrate(20);
+            const label = isEmptyTitle ? '-' : isPlaying === null ? '?' : isPlaying ? '⏸️' : '▶️';
+            if (btnPlay) btnPlay.textContent = label;
+            if (btnPlayK) btnPlayK.textContent = label;
         }
     </script>
 </body>
