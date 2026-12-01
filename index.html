@@ -161,18 +161,23 @@
             flex-direction: column;
             text-align: center;
             padding: 8px 8px max(8px, env(safe-area-inset-bottom));
-            padding-top: calc(54px + env(safe-area-inset-top));
+            padding-top: max(8px, env(safe-area-inset-top));
             box-sizing: border-box;
             overflow: hidden;
             touch-action: pan-y;
         }
 
+        .pilot-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+            min-height: 42px;
+            margin-bottom: 2px;
+        }
+
         .lite-menu-trigger {
-            position: fixed;
-            right: 12px;
-            top: 8px;
-            top: calc(8px + env(safe-area-inset-top));
-            z-index: 1001;
+            flex: 0 0 42px;
             width: 42px;
             height: 42px;
             min-height: 42px;
@@ -187,7 +192,8 @@
 
         .lite-menu-options {
             position: fixed;
-            right: 12px;
+            right: 8px;
+            right: max(8px, env(safe-area-inset-right));
             top: 58px;
             top: calc(58px + env(safe-area-inset-top));
             z-index: 1000;
@@ -217,11 +223,13 @@
         }
 
         .mode-label {
+            flex: 1;
             color: #bb86fc;
             font-size: clamp(11px, 2.5vw, 16px);
             text-transform: uppercase;
             letter-spacing: 1px;
-            margin-bottom: 2px;
+            margin: 0;
+            text-align: left;
             flex-shrink: 0;
         }
 
@@ -442,7 +450,11 @@
         </div>
 
         <div class="status-display" id="mainStatusScreen">
-            <div id="uiMode" class="mode-label">Inicjalizacja...</div>
+            <div class="pilot-header">
+                <div id="uiMode" class="mode-label">Inicjalizacja...</div>
+                <button id="liteMenuButton" class="lite-menu-trigger" onclick="toggleLiteMenu()"
+                    aria-label="Otwórz menu pilota" aria-expanded="false">☰</button>
+            </div>
             <div id="uiMainDisplay" class="big-number">-</div>
             <div id="uiSubDisplay" class="huge-title">Czekam na dane</div>
             <div id="mediaProgress" class="media-progress" hidden>
@@ -526,8 +538,6 @@
             <button class="lite-menu-item" onclick="selectLiteMenuTab('history')">📖 Historia</button>
             <button class="lite-menu-item" onclick="logoutDJ()">🚪 Wyloguj się</button>
         </div>
-        <button id="liteMenuButton" class="lite-menu-trigger" onclick="toggleLiteMenu()"
-            aria-label="Otwórz menu pilota" aria-expanded="false">☰</button>
     </div>
 
     <script>
