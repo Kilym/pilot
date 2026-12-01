@@ -476,7 +476,7 @@
                     <button id="btnNext" class="btn" onclick="sendCmd('next')" aria-label="Następny utwór">⏭️</button>
                     <div class="play-row">
                         <button id="btnPlay" class="btn btn-play" onclick="sendCmd('play')" aria-label="Odtwórz lub wstrzymaj" disabled>▶️</button>
-                        <button id="btnTimed" class="btn btn-timed" onclick="sendCmd('timed_play')" aria-label="Odtwórz przez 1 sekundę" disabled>▶ 1 s</button>
+                        <button id="btnTimed" class="btn btn-timed" onclick="sendCmd('timed_play')" aria-label="Odtwórz przez 2,5 sekundy" disabled>▶ 2,5 s</button>
                         <div class="time-adjust">
                             <button id="btnTimeUp" class="btn" onclick="adjustTimedSeconds(0.5)" aria-label="Zwiększ czas o pół sekundy">▲</button>
                             <button id="btnTimeDown" class="btn" onclick="adjustTimedSeconds(-0.5)" aria-label="Zmniejsz czas o pół sekundy">▼</button>
@@ -503,7 +503,7 @@
                     <button id="btnNextK" class="btn" onclick="sendCmd('next')" aria-label="Następny utwór">⏭️</button>
                     <div class="play-row">
                         <button id="btnPlayK" class="btn btn-play" onclick="sendCmd('play')" aria-label="Odtwórz lub wstrzymaj" disabled>▶️</button>
-                        <button id="btnTimedK" class="btn btn-timed" onclick="sendCmd('timed_play')" aria-label="Odtwórz przez 1 sekundę" disabled>▶ 1 s</button>
+                        <button id="btnTimedK" class="btn btn-timed" onclick="sendCmd('timed_play')" aria-label="Odtwórz przez 2,5 sekundy" disabled>▶ 2,5 s</button>
                         <div class="time-adjust">
                             <button id="btnTimeUpK" class="btn" onclick="adjustTimedSeconds(0.5)" aria-label="Zwiększ czas o pół sekundy">▲</button>
                             <button id="btnTimeDownK" class="btn" onclick="adjustTimedSeconds(-0.5)" aria-label="Zmniejsz czas o pół sekundy">▼</button>
@@ -610,7 +610,8 @@
         let currentTrackIdentity = null;
         let progressSnapshot = null;
         let seekDragIdentity = null, pendingSeekTs = null, seekTimeout = null;
-        let timedSeconds = 1, pendingTimedTs = null, timedTimeout = null;
+        let timedSeconds = 2.5, pendingTimedTs = null, timedTimeout = null;
+        let pendingSeekPosition = null, pendingSeekIdentity = null;
         let lastSongName = ""; let isEmptyTitle = true; let currentModeInternal = "karaoke";
 
         let touchStartX = 0; let touchEndX = 0;
@@ -1010,7 +1011,21 @@
                 : null;
             if (pendingSeekTs !== null && data.seekResult && data.seekResult.ts === pendingSeekTs) {
                 clearTimeout(seekTimeout);
+                if (data.seekResult.ok && pendingSeekPosition !== null && pendingSeekIdentity &&
+                    progressSnapshot && currentTrackIdentity &&
+                    pendingSeekIdentity.tabId === currentTrackIdentity.tabId &&
+                    pendingSeekIdentity.url === currentTrackIdentity.url &&
+                    pendingSeekIdentity.title === currentTrackIdentity.title &&
+                    pendingSeekIdentity.mode === currentTrackIdentity.mode) {
+                    progressSnapshot = {
+                        ...progressSnapshot,
+                        current: pendingSeekPosition * progressSnapshot.duration,
+                        updatedAt: Date.now()
+                    };
+                }
                 pendingSeekTs = null;
+                pendingSeekPosition = null;
+                pendingSeekIdentity = null;
                 document.getElementById('seekStatus').textContent = data.seekResult.message ||
                     (data.seekResult.ok ? 'Przewinięto utwór.' : 'Nie udało się przewinąć utworu.');
             }
@@ -1079,11 +1094,15 @@
             const ts = Math.max(Date.now(), lastCmdTs + 1);
             lastCmdTs = ts;
             pendingSeekTs = ts;
+            pendingSeekPosition = position;
+            pendingSeekIdentity = { ...identity };
             message.textContent = 'Przewijanie…';
             renderMediaProgress();
             seekTimeout = setTimeout(() => {
                 if (pendingSeekTs !== ts) return;
                 pendingSeekTs = null;
+                pendingSeekPosition = null;
+                pendingSeekIdentity = null;
                 message.textContent = 'Brak potwierdzenia przewijania. Sprawdź połączenie.';
                 renderMediaProgress();
             }, 25000);
@@ -1091,6 +1110,8 @@
                 if (pendingSeekTs !== ts) return;
                 clearTimeout(seekTimeout);
                 pendingSeekTs = null;
+                pendingSeekPosition = null;
+                pendingSeekIdentity = null;
                 message.textContent = 'Nie udało się wysłać polecenia przewijania.';
                 console.error('Nie udało się wysłać przewijania:', error);
                 renderMediaProgress();
