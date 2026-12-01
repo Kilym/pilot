@@ -297,7 +297,7 @@
             border: none;
             color: white;
             padding: 15px 0;
-            min-height: clamp(76px, 12dvh, 120px);
+            min-height: clamp(110px, 17dvh, 160px);
             border-radius: 12px;
             font-size: 26px;
             display: flex;
@@ -331,10 +331,11 @@
             font-size: 14px;
         }
 
-        .media-progress progress {
+        .media-progress input {
             display: block;
             width: 100%;
-            height: 14px;
+            height: 34px;
+            margin: 0;
             margin-bottom: 4px;
             accent-color: #4CAF50;
         }
@@ -348,6 +349,20 @@
             pointer-events: none;
             background: #222 !important;
             box-shadow: none;
+        }
+
+        @media (max-height: 700px) {
+            .top-bar {
+                padding: 6px;
+                padding-top: max(6px, env(safe-area-inset-top));
+            }
+
+            .top-btn { padding: 9px 5px; }
+            .status-display { padding: 8px; }
+            .big-number { font-size: clamp(42px, 14vw, 10dvh); }
+            .huge-title { -webkit-line-clamp: 2; }
+            .media-progress { margin: 4px auto; }
+            .label-small { margin-top: 2px; }
         }
 
     </style>
@@ -398,8 +413,9 @@
             <div id="uiMainDisplay" class="big-number">-</div>
             <div id="uiSubDisplay" class="huge-title">Czekam na dane</div>
             <div id="mediaProgress" class="media-progress" hidden>
-                <progress id="mediaProgressBar" max="1" value="0" aria-label="Postęp utworu"></progress>
+                <input id="mediaProgressBar" type="range" min="0" max="1" step="0.001" value="0" aria-label="Przewiń utwór" oninput="beginSeek()" onchange="requestSeek()" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()" disabled>
                 <div id="mediaProgressText">Brak danych o odtwarzaniu</div>
+                <div id="seekStatus" role="status"></div>
             </div>
 
             <div id="nextKaraokeContainer" style="display: none;">
@@ -527,6 +543,7 @@
         let controlsLocked = false;
         let currentTrackIdentity = null;
         let progressSnapshot = null;
+        let seekDragIdentity = null, pendingSeekTs = null, seekTimeout = null;
         let lastSongName = ""; let isEmptyTitle = true; let currentModeInternal = "karaoke";
 
         let touchStartX = 0; let touchEndX = 0;
@@ -765,6 +782,8 @@
         function sendCmd(action, value = null) {
             const user = auth.currentUser;
             if (!user) { location.reload(); return; }
+            if ((action === 'prev' || action === 'next') && currentTrackIdentity &&
+                currentTrackIdentity.mode === 'konkurs' && isPlaying !== false) return;
 
             if (action === 'play') {
                 if (!currentTrackIdentity || typeof isPlaying !== 'boolean') return;
@@ -816,6 +835,11 @@
                 btn.textContent = label;
                 btn.disabled = controlsLocked || isEmptyTitle || !currentTrackIdentity || typeof isPlaying !== 'boolean';
             });
+            const blockChange = currentTrackIdentity && currentTrackIdentity.mode === 'konkurs' && isPlaying !== false;
+            ['btnPrevK', 'btnNextK'].forEach(id => {
+                const button = document.getElementById(id);
+                if (button) button.disabled = controlsLocked || !!blockChange;
+            });
         }
 
         function receiveMediaProgress(data) {
@@ -827,6 +851,12 @@
                 ? { current: progress.current, duration: progress.duration, playing: data.currentPlaying,
                     updatedAt: progress.capturedAt }
                 : null;
+            if (pendingSeekTs !== null && data.seekResult && data.seekResult.ts === pendingSeekTs) {
+                clearTimeout(seekTimeout);
+                pendingSeekTs = null;
+                document.getElementById('seekStatus').textContent = data.seekResult.message ||
+                    (data.seekResult.ok ? 'Przewinięto utwór.' : 'Nie udało się przewinąć utworu.');
+            }
             document.getElementById('mediaProgress').hidden = data.mode === 'loteria';
             renderMediaProgress();
         }
@@ -837,9 +867,11 @@
             const rawAge = progressSnapshot ? Date.now() - progressSnapshot.updatedAt : Infinity;
             if (!progressSnapshot || rawAge < -5000 || rawAge > 18000) {
                 bar.value = 0;
+                bar.disabled = true;
                 text.textContent = 'Brak aktualnych danych o odtwarzaniu';
                 return;
             }
+            bar.disabled = !currentTrackIdentity || controlsLocked || pendingSeekTs !== null;
             const age = Math.max(0, rawAge);
             const position = Math.min(progressSnapshot.duration, progressSnapshot.current +
                 (progressSnapshot.playing === true ? Math.min(age, 6000) / 1000 : 0));
@@ -847,11 +879,59 @@
                 const total = Math.floor(seconds);
                 return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
             };
-            bar.value = position / progressSnapshot.duration;
+            if (!seekDragIdentity && pendingSeekTs === null) bar.value = position / progressSnapshot.duration;
             const state = progressSnapshot.playing === true && age > 6000 ? 'Oczekiwanie na dane' :
                 progressSnapshot.playing === true ? 'Odtwarzanie' :
                 progressSnapshot.playing === false ? 'Pauza' : 'Stan nieznany';
             text.textContent = `${state} · ${format(position)} / ${format(progressSnapshot.duration)}`;
+        }
+
+        function beginSeek() {
+            if (!seekDragIdentity && currentTrackIdentity && progressSnapshot) {
+                seekDragIdentity = { ...currentTrackIdentity };
+            }
+        }
+
+        function requestSeek() {
+            const bar = document.getElementById('mediaProgressBar');
+            const message = document.getElementById('seekStatus');
+            const identity = seekDragIdentity;
+            seekDragIdentity = null;
+            const position = Number(bar.value);
+            const age = progressSnapshot ? Date.now() - progressSnapshot.updatedAt : Infinity;
+            if (!identity || !currentTrackIdentity || identity.tabId !== currentTrackIdentity.tabId ||
+                identity.url !== currentTrackIdentity.url || identity.title !== currentTrackIdentity.title ||
+                identity.mode !== currentTrackIdentity.mode || age < -5000 || age > 18000 ||
+                !Number.isFinite(position) || position < 0 || position > 1 || controlsLocked || pendingSeekTs !== null) {
+                message.textContent = 'Nie można przewinąć: dane utworu są nieaktualne.';
+                renderMediaProgress();
+                return;
+            }
+            const user = auth.currentUser;
+            if (!user) {
+                message.textContent = 'Zaloguj się, aby przewinąć utwór.';
+                renderMediaProgress();
+                return;
+            }
+            const ts = Math.max(Date.now(), lastCmdTs + 1);
+            lastCmdTs = ts;
+            pendingSeekTs = ts;
+            message.textContent = 'Przewijanie…';
+            renderMediaProgress();
+            seekTimeout = setTimeout(() => {
+                if (pendingSeekTs !== ts) return;
+                pendingSeekTs = null;
+                message.textContent = 'Brak potwierdzenia przewijania. Sprawdź połączenie.';
+                renderMediaProgress();
+            }, 10000);
+            db.ref('remote_cmd').set({ action: 'seek', value: { ...identity, position }, dj: user.email, ts }).catch(error => {
+                if (pendingSeekTs !== ts) return;
+                clearTimeout(seekTimeout);
+                pendingSeekTs = null;
+                message.textContent = 'Nie udało się wysłać polecenia przewijania.';
+                console.error('Nie udało się wysłać przewijania:', error);
+                renderMediaProgress();
+            });
         }
 
         setInterval(renderMediaProgress, 500);
