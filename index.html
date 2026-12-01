@@ -311,7 +311,23 @@
         .btn-play {
             background: #455a64;
             font-size: 42px;
+        }
+
+        .play-row {
             grid-column: 1 / -1;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 52px;
+            gap: 8px;
+        }
+
+        .play-row > .btn { width: 100%; }
+        .btn-timed { font-size: 23px; }
+        .time-adjust { display: flex; flex-direction: column; gap: 6px; }
+        .time-adjust .btn {
+            flex: 1;
+            min-height: 48px;
+            padding: 0;
+            font-size: 22px;
         }
 
         .btn-close-tab {
@@ -360,9 +376,14 @@
             .top-btn { padding: 9px 5px; }
             .status-display { padding: 8px; }
             .big-number { font-size: clamp(42px, 14vw, 10dvh); }
-            .huge-title { -webkit-line-clamp: 2; }
+            .huge-title {
+                font-size: clamp(24px, 8vw, 36px) !important;
+                -webkit-line-clamp: 1;
+            }
             .media-progress { margin: 4px auto; }
-            .label-small { margin-top: 2px; }
+            .label-small { margin-top: 2px; font-size: 11px; }
+            .next-song { font-size: 16px; }
+            .queue-item { font-size: 12px; }
         }
 
     </style>
@@ -429,7 +450,14 @@
                 <div class="controls-grid">
                     <button id="btnPrev" class="btn" onclick="sendCmd('prev')" aria-label="Poprzedni utwór">⏮️</button>
                     <button id="btnNext" class="btn" onclick="sendCmd('next')" aria-label="Następny utwór">⏭️</button>
-                    <button id="btnPlay" class="btn btn-play" onclick="sendCmd('play')" aria-label="Odtwórz lub wstrzymaj" disabled>▶️</button>
+                    <div class="play-row">
+                        <button id="btnPlay" class="btn btn-play" onclick="sendCmd('play')" aria-label="Odtwórz lub wstrzymaj" disabled>▶️</button>
+                        <button id="btnTimed" class="btn btn-timed" onclick="sendCmd('timed_play')" aria-label="Odtwórz przez 1 sekundę" disabled>▶ 1 s</button>
+                        <div class="time-adjust">
+                            <button id="btnTimeUp" class="btn" onclick="adjustTimedSeconds(0.5)" aria-label="Zwiększ czas o pół sekundy">▲</button>
+                            <button id="btnTimeDown" class="btn" onclick="adjustTimedSeconds(-0.5)" aria-label="Zmniejsz czas o pół sekundy">▼</button>
+                        </div>
+                    </div>
                     <button id="btnClose" class="btn btn-close-tab" onclick="sendCmd('close')"
                         title="Zamknij Kartę">✖</button>
                 </div>
@@ -449,7 +477,14 @@
                 <div class="controls-grid">
                     <button id="btnPrevK" class="btn" onclick="sendCmd('prev')" aria-label="Poprzedni utwór">⏮️</button>
                     <button id="btnNextK" class="btn" onclick="sendCmd('next')" aria-label="Następny utwór">⏭️</button>
-                    <button id="btnPlayK" class="btn btn-play" onclick="sendCmd('play')" aria-label="Odtwórz lub wstrzymaj" disabled>▶️</button>
+                    <div class="play-row">
+                        <button id="btnPlayK" class="btn btn-play" onclick="sendCmd('play')" aria-label="Odtwórz lub wstrzymaj" disabled>▶️</button>
+                        <button id="btnTimedK" class="btn btn-timed" onclick="sendCmd('timed_play')" aria-label="Odtwórz przez 1 sekundę" disabled>▶ 1 s</button>
+                        <div class="time-adjust">
+                            <button id="btnTimeUpK" class="btn" onclick="adjustTimedSeconds(0.5)" aria-label="Zwiększ czas o pół sekundy">▲</button>
+                            <button id="btnTimeDownK" class="btn" onclick="adjustTimedSeconds(-0.5)" aria-label="Zmniejsz czas o pół sekundy">▼</button>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -544,6 +579,7 @@
         let currentTrackIdentity = null;
         let progressSnapshot = null;
         let seekDragIdentity = null, pendingSeekTs = null, seekTimeout = null;
+        let timedSeconds = 1, pendingTimedTs = null, timedTimeout = null;
         let lastSongName = ""; let isEmptyTitle = true; let currentModeInternal = "karaoke";
 
         let touchStartX = 0; let touchEndX = 0;
@@ -789,9 +825,13 @@
                 if (!currentTrackIdentity || typeof isPlaying !== 'boolean') return;
                 value = { ...currentTrackIdentity, desiredPlaying: !isPlaying };
             }
+            if (action === 'timed_play') {
+                if (!currentTrackIdentity || isPlaying !== false || controlsLocked || pendingTimedTs !== null) return;
+                value = { ...currentTrackIdentity, seconds: timedSeconds };
+            }
 
-            const buttonsIds = ['btnPrev', 'btnPlay', 'btnNext', 'btnClose', 'btnPrevK', 'btnPlayK', 'btnNextK'];
-            if (action === 'prev' || action === 'next' || action === 'play' || action === 'close') {
+            const buttonsIds = ['btnPrev', 'btnPlay', 'btnTimed', 'btnNext', 'btnClose', 'btnPrevK', 'btnPlayK', 'btnTimedK', 'btnNextK'];
+            if (action === 'prev' || action === 'next' || action === 'play' || action === 'timed_play' || action === 'close') {
                 controlsLocked = true;
                 buttonsIds.forEach(id => { const btn = document.getElementById(id); if (btn) btn.disabled = true; });
             }
@@ -800,7 +840,18 @@
             let targetBtn2 = document.getElementById('btn' + action.charAt(0).toUpperCase() + action.slice(1) + 'K');
             if (targetBtn1) targetBtn1.classList.add('pressed'); if (targetBtn2) targetBtn2.classList.add('pressed');
 
-            lastCmdTs = Date.now();
+            lastCmdTs = Math.max(Date.now(), lastCmdTs + 1);
+            if (action === 'timed_play') {
+                const ts = lastCmdTs;
+                pendingTimedTs = ts;
+                document.getElementById('seekStatus').textContent = 'Odtwarzanie czasowe…';
+                timedTimeout = setTimeout(() => {
+                    if (pendingTimedTs !== ts) return;
+                    pendingTimedTs = null;
+                    document.getElementById('seekStatus').textContent = 'Brak potwierdzenia odtwarzania czasowego. Sprawdź odtwarzacz.';
+                    updatePlayButtons();
+                }, 30000);
+            }
 
             if (action === 'prev' || action === 'next' || action === 'play_order') {
                 waitingForSongChange = true; lastSongName = uiSub.textContent;
@@ -809,13 +860,22 @@
                 waitingForSongChange = false; clearTimeout(unlockTimeout); unlockTimeout = setTimeout(unlockButtons, 1500);
             }
 
-            db.ref('remote_cmd').set({ action: action, value: value, dj: user.email, ts: lastCmdTs }).catch(e => { console.error(e); });
+            const commandTs = lastCmdTs;
+            db.ref('remote_cmd').set({ action: action, value: value, dj: user.email, ts: commandTs }).catch(e => {
+                console.error('Nie udało się wysłać polecenia pilota:', e);
+                if (action === 'timed_play' && pendingTimedTs === commandTs) {
+                    clearTimeout(timedTimeout);
+                    pendingTimedTs = null;
+                    document.getElementById('seekStatus').textContent = 'Nie udało się wysłać polecenia odtwarzania czasowego.';
+                    unlockButtons();
+                }
+            });
             if (navigator.vibrate) navigator.vibrate(40);
         }
 
         function unlockButtons() {
             controlsLocked = false;
-            ['btnPrev', 'btnPlay', 'btnNext', 'btnClose', 'btnPrevK', 'btnPlayK', 'btnNextK'].forEach(id => {
+            ['btnPrev', 'btnPlay', 'btnTimed', 'btnNext', 'btnClose', 'btnPrevK', 'btnPlayK', 'btnTimedK', 'btnNextK'].forEach(id => {
                 let btn = document.getElementById(id);
                 if (btn) {
                     btn.disabled = id === 'btnPlay' || id === 'btnPlayK'
@@ -833,13 +893,34 @@
             [btnPlay, btnPlayK].forEach(btn => {
                 if (!btn) return;
                 btn.textContent = label;
-                btn.disabled = controlsLocked || isEmptyTitle || !currentTrackIdentity || typeof isPlaying !== 'boolean';
+                btn.disabled = controlsLocked || isEmptyTitle || !currentTrackIdentity || typeof isPlaying !== 'boolean' ||
+                    (pendingTimedTs !== null && isPlaying !== true);
+            });
+            ['btnTimed', 'btnTimedK'].forEach(id => {
+                const btn = document.getElementById(id);
+                if (!btn) return;
+                btn.textContent = `▶ ${String(timedSeconds).replace('.', ',')} s`;
+                btn.setAttribute('aria-label', `Odtwórz przez ${String(timedSeconds).replace('.', ',')} s`);
+                btn.disabled = controlsLocked || isEmptyTitle || !currentTrackIdentity || isPlaying !== false || pendingTimedTs !== null;
+            });
+            ['btnTimeUp', 'btnTimeUpK'].forEach(id => {
+                const btn = document.getElementById(id);
+                if (btn) btn.disabled = timedSeconds >= 9;
+            });
+            ['btnTimeDown', 'btnTimeDownK'].forEach(id => {
+                const btn = document.getElementById(id);
+                if (btn) btn.disabled = timedSeconds <= 0.5;
             });
             const blockChange = currentTrackIdentity && currentTrackIdentity.mode === 'konkurs' && isPlaying !== false;
             ['btnPrevK', 'btnNextK'].forEach(id => {
                 const button = document.getElementById(id);
                 if (button) button.disabled = controlsLocked || !!blockChange;
             });
+        }
+
+        function adjustTimedSeconds(delta) {
+            timedSeconds = Math.max(0.5, Math.min(9, timedSeconds + delta));
+            updatePlayButtons();
         }
 
         function receiveMediaProgress(data) {
@@ -856,6 +937,12 @@
                 pendingSeekTs = null;
                 document.getElementById('seekStatus').textContent = data.seekResult.message ||
                     (data.seekResult.ok ? 'Przewinięto utwór.' : 'Nie udało się przewinąć utworu.');
+            }
+            if (pendingTimedTs !== null && data.timedPlayResult && data.timedPlayResult.ts === pendingTimedTs) {
+                clearTimeout(timedTimeout);
+                pendingTimedTs = null;
+                document.getElementById('seekStatus').textContent = data.timedPlayResult.message;
+                updatePlayButtons();
             }
             document.getElementById('mediaProgress').hidden = data.mode === 'loteria';
             renderMediaProgress();
@@ -923,7 +1010,7 @@
                 pendingSeekTs = null;
                 message.textContent = 'Brak potwierdzenia przewijania. Sprawdź połączenie.';
                 renderMediaProgress();
-            }, 10000);
+            }, 25000);
             db.ref('remote_cmd').set({ action: 'seek', value: { ...identity, position }, dj: user.email, ts }).catch(error => {
                 if (pendingSeekTs !== ts) return;
                 clearTimeout(seekTimeout);
