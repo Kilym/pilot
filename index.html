@@ -198,7 +198,7 @@
             padding: 15px;
             padding-bottom: 10px;
             box-sizing: border-box;
-            overflow: hidden;
+            overflow-y: auto;
             transition: all 0.3s ease;
             touch-action: pan-y;
         }
@@ -213,7 +213,7 @@
         }
 
         .big-number {
-            font-size: 30vw;
+            font-size: clamp(50px, 20vw, 15dvh);
             font-weight: 900;
             line-height: 1;
             color: #4CAF50;
@@ -288,12 +288,8 @@
             margin-bottom: 5px;
         }
 
-        .grid-3 {
-            grid-template-columns: repeat(3, 1fr);
-        }
-
-        .grid-4 {
-            grid-template-columns: repeat(4, 1fr);
+        .controls-grid {
+            grid-template-columns: repeat(2, 1fr);
         }
 
         .btn {
@@ -301,6 +297,7 @@
             border: none;
             color: white;
             padding: 15px 0;
+            min-height: clamp(76px, 12dvh, 120px);
             border-radius: 12px;
             font-size: 26px;
             display: flex;
@@ -313,14 +310,34 @@
 
         .btn-play {
             background: #455a64;
-            font-size: 34px;
+            font-size: 42px;
+            grid-column: 1 / -1;
         }
 
         .btn-close-tab {
             background: #b71c1c;
             font-size: 24px;
+            grid-column: 1 / -1;
+            min-height: 48px;
+            padding: 8px 0;
         }
 
+        .media-progress {
+            flex-shrink: 0;
+            width: 100%;
+            max-width: 500px;
+            margin: 8px auto;
+            color: #bbb;
+            font-size: 14px;
+        }
+
+        .media-progress progress {
+            display: block;
+            width: 100%;
+            height: 14px;
+            margin-bottom: 4px;
+            accent-color: #4CAF50;
+        }
         .btn.pressed {
             background: #e53935 !important;
             transform: scale(0.95);
@@ -380,6 +397,10 @@
             <div id="uiMode" class="mode-label">Inicjalizacja...</div>
             <div id="uiMainDisplay" class="big-number">-</div>
             <div id="uiSubDisplay" class="huge-title">Czekam na dane</div>
+            <div id="mediaProgress" class="media-progress" hidden>
+                <progress id="mediaProgressBar" max="1" value="0" aria-label="Postęp utworu"></progress>
+                <div id="mediaProgressText">Brak danych o odtwarzaniu</div>
+            </div>
 
             <div id="nextKaraokeContainer" style="display: none;">
                 <div style="flex-shrink: 0;">
@@ -389,10 +410,10 @@
                     <div id="uiQueue" style="margin-top:5px; margin-bottom: 5px;"></div>
                 </div>
 
-                <div class="controls-grid grid-4">
-                    <button id="btnPrev" class="btn" onclick="sendCmd('prev')">⏮️</button>
-                    <button id="btnPlay" class="btn btn-play" onclick="sendCmd('play')" disabled>▶️</button>
-                    <button id="btnNext" class="btn" onclick="sendCmd('next')">⏭️</button>
+                <div class="controls-grid">
+                    <button id="btnPrev" class="btn" onclick="sendCmd('prev')" aria-label="Poprzedni utwór">⏮️</button>
+                    <button id="btnNext" class="btn" onclick="sendCmd('next')" aria-label="Następny utwór">⏭️</button>
+                    <button id="btnPlay" class="btn btn-play" onclick="sendCmd('play')" aria-label="Odtwórz lub wstrzymaj" disabled>▶️</button>
                     <button id="btnClose" class="btn btn-close-tab" onclick="sendCmd('close')"
                         title="Zamknij Kartę">✖</button>
                 </div>
@@ -409,10 +430,10 @@
                     </div>
                 </div>
 
-                <div class="controls-grid grid-3">
-                    <button id="btnPrevK" class="btn" onclick="sendCmd('prev')">⏮️</button>
-                    <button id="btnPlayK" class="btn btn-play" onclick="sendCmd('play')" disabled>▶️</button>
-                    <button id="btnNextK" class="btn" onclick="sendCmd('next')">⏭️</button>
+                <div class="controls-grid">
+                    <button id="btnPrevK" class="btn" onclick="sendCmd('prev')" aria-label="Poprzedni utwór">⏮️</button>
+                    <button id="btnNextK" class="btn" onclick="sendCmd('next')" aria-label="Następny utwór">⏭️</button>
+                    <button id="btnPlayK" class="btn btn-play" onclick="sendCmd('play')" aria-label="Odtwórz lub wstrzymaj" disabled>▶️</button>
                 </div>
             </div>
 
@@ -505,6 +526,7 @@
         let lastCmdTs = 0; let unlockTimeout = null; let isPlaying = null; let waitingForSongChange = false;
         let controlsLocked = false;
         let currentTrackIdentity = null;
+        let progressSnapshot = null;
         let lastSongName = ""; let isEmptyTitle = true; let currentModeInternal = "karaoke";
 
         let touchStartX = 0; let touchEndX = 0;
@@ -667,6 +689,7 @@
                 }
 
                 uiMode.textContent = data.mode ? `TRYB: ${data.mode.toUpperCase()}` : "";
+                receiveMediaProgress(data);
 
                 if (data.mode === 'karaoke') {
                     uiMain.style.display = 'none'; uiSub.textContent = newTitle; uiSub.style.fontSize = '12vw';
@@ -794,6 +817,44 @@
                 btn.disabled = controlsLocked || isEmptyTitle || !currentTrackIdentity || typeof isPlaying !== 'boolean';
             });
         }
+
+        function receiveMediaProgress(data) {
+            const progress = data.currentProgress;
+            progressSnapshot = data.mode !== 'loteria' && currentTrackIdentity && progress &&
+                Number.isFinite(progress.current) && progress.current >= 0 &&
+                Number.isFinite(progress.duration) && progress.duration > 0 &&
+                Number.isFinite(progress.capturedAt)
+                ? { current: progress.current, duration: progress.duration, playing: data.currentPlaying,
+                    updatedAt: progress.capturedAt }
+                : null;
+            document.getElementById('mediaProgress').hidden = data.mode === 'loteria';
+            renderMediaProgress();
+        }
+
+        function renderMediaProgress() {
+            const bar = document.getElementById('mediaProgressBar');
+            const text = document.getElementById('mediaProgressText');
+            const rawAge = progressSnapshot ? Date.now() - progressSnapshot.updatedAt : Infinity;
+            if (!progressSnapshot || rawAge < -5000 || rawAge > 18000) {
+                bar.value = 0;
+                text.textContent = 'Brak aktualnych danych o odtwarzaniu';
+                return;
+            }
+            const age = Math.max(0, rawAge);
+            const position = Math.min(progressSnapshot.duration, progressSnapshot.current +
+                (progressSnapshot.playing === true ? Math.min(age, 6000) / 1000 : 0));
+            const format = seconds => {
+                const total = Math.floor(seconds);
+                return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+            };
+            bar.value = position / progressSnapshot.duration;
+            const state = progressSnapshot.playing === true && age > 6000 ? 'Oczekiwanie na dane' :
+                progressSnapshot.playing === true ? 'Odtwarzanie' :
+                progressSnapshot.playing === false ? 'Pauza' : 'Stan nieznany';
+            text.textContent = `${state} · ${format(position)} / ${format(progressSnapshot.duration)}`;
+        }
+
+        setInterval(renderMediaProgress, 500);
     </script>
 </body>
 
