@@ -337,11 +337,13 @@
         .play-row {
             grid-column: 1 / -1;
             display: grid;
-            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 52px;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 8px;
         }
 
+        .play-row-timed { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 52px; }
         .play-row > .btn { width: 100%; }
+        .btn-fullscreen { background: #1976d2; font-size: 40px; }
         .btn-timed { font-size: 23px; }
         .time-adjust { display: flex; flex-direction: column; gap: 6px; }
         .time-adjust .btn {
@@ -476,11 +478,7 @@
                     <button id="btnNext" class="btn" onclick="sendCmd('next')" aria-label="Następny utwór">⏭️</button>
                     <div class="play-row">
                         <button id="btnPlay" class="btn btn-play" onclick="sendCmd('play')" aria-label="Odtwórz lub wstrzymaj" disabled>▶️</button>
-                        <button id="btnTimed" class="btn btn-timed" onclick="sendCmd('timed_play')" aria-label="Odtwórz przez 2,5 sekundy" disabled>▶ 2,5 s</button>
-                        <div class="time-adjust">
-                            <button id="btnTimeUp" class="btn" onclick="adjustTimedSeconds(0.5)" aria-label="Zwiększ czas o pół sekundy">▲</button>
-                            <button id="btnTimeDown" class="btn" onclick="adjustTimedSeconds(-0.5)" aria-label="Zmniejsz czas o pół sekundy">▼</button>
-                        </div>
+                        <button id="btnFullscreen" class="btn btn-fullscreen" onclick="sendCmd('fullscreen')" aria-label="Przełącz pełny ekran" title="Pełny ekran" disabled>⛶</button>
                     </div>
                     <button id="btnClose" class="btn btn-close-tab" onclick="sendCmd('close')"
                         title="Zamknij Kartę">✖</button>
@@ -501,7 +499,7 @@
                 <div class="controls-grid">
                     <button id="btnPrevK" class="btn" onclick="sendCmd('prev')" aria-label="Poprzedni utwór">⏮️</button>
                     <button id="btnNextK" class="btn" onclick="sendCmd('next')" aria-label="Następny utwór">⏭️</button>
-                    <div class="play-row">
+                    <div class="play-row play-row-timed">
                         <button id="btnPlayK" class="btn btn-play" onclick="sendCmd('play')" aria-label="Odtwórz lub wstrzymaj" disabled>▶️</button>
                         <button id="btnTimedK" class="btn btn-timed" onclick="sendCmd('timed_play')" aria-label="Odtwórz przez 2,5 sekundy" disabled>▶ 2,5 s</button>
                         <div class="time-adjust">
@@ -897,6 +895,11 @@
             if (!user) { location.reload(); return; }
             if ((action === 'prev' || action === 'next') && currentTrackIdentity &&
                 currentTrackIdentity.mode === 'konkurs' && isPlaying !== false) return;
+            if (action === 'fullscreen') {
+                if (currentModeInternal !== 'karaoke' || !currentTrackIdentity ||
+                    currentTrackIdentity.mode !== 'karaoke' || isEmptyTitle) return;
+                value = { ...currentTrackIdentity };
+            }
 
             if (action === 'play') {
                 if (!currentTrackIdentity || typeof isPlaying !== 'boolean') return;
@@ -973,6 +976,11 @@
                 btn.disabled = controlsLocked || isEmptyTitle || !currentTrackIdentity || typeof isPlaying !== 'boolean' ||
                     (pendingTimedTs !== null && isPlaying !== true);
             });
+            const fullscreenBtn = document.getElementById('btnFullscreen');
+            if (fullscreenBtn) {
+                fullscreenBtn.disabled = controlsLocked || currentModeInternal !== 'karaoke' ||
+                    isEmptyTitle || !currentTrackIdentity || currentTrackIdentity.mode !== 'karaoke';
+            }
             ['btnTimed', 'btnTimedK'].forEach(id => {
                 const btn = document.getElementById(id);
                 if (!btn) return;
