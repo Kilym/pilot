@@ -102,6 +102,7 @@
             background: #1a1a1a;
             padding: 15px;
             margin: 10px;
+            margin-top: calc(58px + env(safe-area-inset-top));
             border-radius: 12px;
             box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
             display: none;
@@ -174,10 +175,14 @@
             flex-shrink: 0;
             min-height: 42px;
             margin-bottom: 2px;
+            padding-right: 50px;
         }
 
         .lite-menu-trigger {
-            flex: 0 0 42px;
+            position: fixed;
+            top: max(8px, env(safe-area-inset-top));
+            right: max(8px, env(safe-area-inset-right));
+            z-index: 1001;
             width: 42px;
             height: 42px;
             min-height: 42px;
@@ -432,6 +437,8 @@
     </div>
 
     <div id="appInterface" style="display: none; flex-direction: column; height: 100%;">
+        <button id="liteMenuButton" class="lite-menu-trigger" onclick="toggleLiteMenu()"
+            aria-label="Otwórz menu pilota" aria-expanded="false">☰</button>
         <div id="tabOrders" class="panel">
             <div id="ordersListRemote" style="text-align: left;">
                 <div style="text-align: center; color: #aaa; padding: 20px;">⏳ Czekam na zamówienia...</div>
@@ -454,8 +461,6 @@
         <div class="status-display" id="mainStatusScreen">
             <div class="pilot-header">
                 <div id="uiMode" class="mode-label">Inicjalizacja...</div>
-                <button id="liteMenuButton" class="lite-menu-trigger" onclick="toggleLiteMenu()"
-                    aria-label="Otwórz menu pilota" aria-expanded="false">☰</button>
             </div>
             <div id="uiMainDisplay" class="big-number">-</div>
             <div id="uiSubDisplay" class="huge-title">Czekam na dane</div>
