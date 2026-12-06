@@ -612,7 +612,7 @@
         let controlsLocked = false;
         let currentTrackIdentity = null;
         let progressSnapshot = null;
-        let playbackProgressIdentity = null, lastPlaybackProgressAt = 0, playbackWasPlaying = false;
+        let playbackProgressIdentity = null, lastPlaybackProgressAt = 0, lastPlaybackSampleAt = 0;
         let lastPlaybackProgressPosition = null, lastPlaybackProgressDuration = null, lastStallPromptAt = 0;
         let seekDragIdentity = null, pendingSeekTs = null, seekTimeout = null;
         let timedSeconds = 2.5, pendingTimedTs = null, timedTimeout = null;
@@ -1070,10 +1070,16 @@
         }
 
         function updatePlaybackStallWatch(data) {
-            if (data.mode !== 'konkurs' || !currentTrackIdentity || data.currentPlaying === false) {
+            const progress = data.currentProgress;
+            const sampleAge = progress ? Date.now() - progress.capturedAt : Infinity;
+            if (data.mode !== 'konkurs' || !currentTrackIdentity || data.currentPlaying !== true ||
+                !progress || !Number.isFinite(progress.current) || progress.current < 0 ||
+                !Number.isFinite(progress.duration) || progress.duration <= 0 ||
+                progress.current >= progress.duration ||
+                !Number.isFinite(progress.capturedAt) || sampleAge < -5000 || sampleAge > 18000) {
                 playbackProgressIdentity = null;
                 lastPlaybackProgressAt = 0;
-                playbackWasPlaying = false;
+                lastPlaybackSampleAt = 0;
                 lastPlaybackProgressPosition = null;
                 lastPlaybackProgressDuration = null;
                 lastStallPromptAt = 0;
@@ -1081,42 +1087,33 @@
             }
 
             const identity = `${currentTrackIdentity.tabId}:${currentTrackIdentity.url}`;
-            if (playbackProgressIdentity !== identity) {
-                if (data.currentPlaying !== true) {
-                    playbackProgressIdentity = null;
-                    playbackWasPlaying = false;
-                    lastPlaybackProgressPosition = null;
-                    lastPlaybackProgressDuration = null;
-                    lastStallPromptAt = 0;
-                    return;
-                }
+            if (playbackProgressIdentity !== identity || progress.capturedAt - lastPlaybackSampleAt > 18000) {
                 playbackProgressIdentity = identity;
-                lastPlaybackProgressAt = Date.now();
-                playbackWasPlaying = true;
-                lastPlaybackProgressPosition = null;
-                lastPlaybackProgressDuration = null;
-                lastStallPromptAt = 0;
-            }
-            if (data.currentPlaying === true) playbackWasPlaying = true;
-            if (!playbackWasPlaying) return;
-            const progress = data.currentProgress;
-            if (!progress || !Number.isFinite(progress.current) ||
-                !Number.isFinite(progress.duration) || progress.duration <= 0) return;
-            if (lastPlaybackProgressPosition === null ||
-                Math.abs(progress.current - lastPlaybackProgressPosition) >= 0.25) {
-                lastPlaybackProgressAt = Date.now();
+                lastPlaybackProgressAt = progress.capturedAt;
+                lastPlaybackSampleAt = progress.capturedAt;
                 lastPlaybackProgressPosition = progress.current;
                 lastPlaybackProgressDuration = progress.duration;
                 lastStallPromptAt = 0;
+                return;
             }
+            if (progress.capturedAt <= lastPlaybackSampleAt) return;
+            lastPlaybackSampleAt = progress.capturedAt;
+            lastPlaybackProgressDuration = progress.duration;
+            if (Math.abs(progress.current - lastPlaybackProgressPosition) >= 0.25) {
+                lastPlaybackProgressAt = progress.capturedAt;
+                lastPlaybackProgressPosition = progress.current;
+                lastStallPromptAt = 0;
+                return;
+            }
+            maybePromptRefreshStalledSong();
         }
 
         function maybePromptRefreshStalledSong() {
             if (currentModeInternal !== 'konkurs' || !currentTrackIdentity ||
                 currentTrackIdentity.mode !== 'konkurs' ||
-                (isPlaying !== true && !(isPlaying === null && playbackWasPlaying)) ||
+                isPlaying !== true ||
                 playbackProgressIdentity !== `${currentTrackIdentity.tabId}:${currentTrackIdentity.url}` ||
-                Date.now() - lastPlaybackProgressAt < 5000 ||
+                lastPlaybackSampleAt - lastPlaybackProgressAt < 5000 ||
                 (lastStallPromptAt && Date.now() - lastStallPromptAt < 30000)) return;
 
             lastStallPromptAt = Date.now();
@@ -1131,7 +1128,6 @@
         }
 
         function renderMediaProgress() {
-            maybePromptRefreshStalledSong();
             const bar = document.getElementById('mediaProgressBar');
             const text = document.getElementById('mediaProgressText');
             const rawAge = progressSnapshot ? Date.now() - progressSnapshot.updatedAt : Infinity;
